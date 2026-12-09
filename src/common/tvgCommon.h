@@ -68,6 +68,12 @@ void operator delete(void* ptr) noexcept;
 
 namespace tvg
 {
+    #ifdef THORVG_64BIT_SUPPORT
+        using int_t = int64_t;
+    #else
+        using int_t = int32_t;
+    #endif
+
     enum class FileType
     {
         Svg = 0,
