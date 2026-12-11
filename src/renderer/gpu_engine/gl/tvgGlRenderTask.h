@@ -111,6 +111,25 @@ struct GlRenderTask
     BlendMethod blendMethod = BlendMethod::Normal;
 };
 
+struct GlSolidBatchTask : GlRenderTask
+{
+    struct Item
+    {
+        const GlGeometry* geometry;
+        RenderColor color;
+    };
+
+    GlSolidBatchTask(GlProgram* program, BlendMethod blendMethod) :
+        GlRenderTask(program, blendMethod) {}
+
+    void stage(GlStageBuffer& gpuBuffer) override;
+
+    Array<Item> items;
+    GLuint texId = 0;
+    uint8_t opacity = 0;
+    bool isImage = false;
+};
+
 struct GlStencilCoverTask : GlRenderTask
 {
     struct Item
@@ -129,7 +148,6 @@ struct GlStencilCoverTask : GlRenderTask
 
     GlStencilCoverTask(GlProgram* stencilProgram, GlProgram* colorProgram, GlStencilMode mode) :
         GlRenderTask(nullptr), stencilProgram(stencilProgram), colorProgram(colorProgram), stencilMode(mode) {}
-    GlStencilCoverTask(GlRenderTask* stencil, GlRenderTask* cover, GlStencilMode mode);
     ~GlStencilCoverTask();
 
     void stage(GlStageBuffer& gpuBuffer) override;

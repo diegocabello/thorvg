@@ -119,7 +119,7 @@ void GlRenderer::clearDisposes()
 
     for (auto& p : mRenderPassStack) delete (p);
     mRenderPassStack.clear();
-    mBatchScheduler.reset();
+    mBatcher.clear();
 }
 
 
@@ -327,6 +327,17 @@ void GlRenderer::bindBlendTarget(GlRenderTask* task, const GlRenderTarget* dstCo
     task->addBindResource(GlBindingResource{0, dstCopyFbo->colorTex, GlShaderUniform::DestinationTexture});
 }
 
+void GlRenderer::submitPrimitive(GlRenderPass* pass, const GlShape& shape, RenderUpdateFlag flag, GlStencilMode mode, const GlStencilCoverTask::Item& item)
+{
+    auto clipped = !shape.clips.empty();
+    if (mode == GlStencilMode::None) {
+        shape.geometry.draw(item.cover, &mGpuBuffer, flag);
+        mBatcher.addSingle(pass, item.cover, item.blendMethod, clipped, item.viewport, item.viewBounds);
+        return;
+    }
+    mBatcher.addStencil(pass, mPrograms[RT_Stencil], mPrograms[RT_Color], mode, clipped, item);
+}
+
 void GlRenderer::drawPrimitive(GlShape& shape, const RenderColor& c, RenderUpdateFlag flag, int32_t depth)
 {
     if (!shape.geometry.drawable(flag)) return;
@@ -340,7 +351,7 @@ void GlRenderer::drawPrimitive(GlShape& shape, const RenderColor& c, RenderUpdat
     auto stencilMode = shape.geometry.stencilMode(flag);
 
     if (!stroke && _nativeBlend(mBlendMethod) && stencilMode == GlStencilMode::None && shape.clips.empty()) {
-        GlSolidBatch::draw(*this, shape, c, depth, item.viewport, item.viewBounds);
+        mBatcher.addSolid(pass, mPrograms[RT_Color], mBlendMethod, shape, c, depth, item.viewport, item.viewBounds);
         return;
     }
 
@@ -377,7 +388,7 @@ void GlRenderer::drawPrimitive(GlShape& shape, const RenderColor& c, RenderUpdat
         bindBlendTarget(task, dstCopyFbo, item.viewport, 2);
     }
 
-    GlStencilCoverBatch::draw(*this, shape, flag, stencilMode, item);
+    submitPrimitive(pass, shape, flag, stencilMode, item);
 }
 
 void GlRenderer::drawPrimitive(GlShape& shape, const Fill* fill, RenderUpdateFlag flag, int32_t depth)
@@ -509,7 +520,7 @@ void GlRenderer::drawPrimitive(GlShape& shape, const Fill* fill, RenderUpdateFla
 
     auto stencilMode = shape.geometry.stencilMode(flag);
     if (stroke && (dstCopyFbo || (mBlendMethod == BlendMethod::Normal && opaque))) stencilMode = GlStencilMode::None;
-    GlStencilCoverBatch::draw(*this, shape, flag, stencilMode, item);
+    submitPrimitive(pass, shape, flag, stencilMode, item);
 }
 
 
@@ -1188,7 +1199,7 @@ bool GlRenderer::renderImage(void* data)
         auto imgBounds = image->geometry.bounds();
         imgBounds.intersect(bbox);
         if (imgBounds.invalid()) return true;
-        GlSolidBatch::draw(*this, *image, drawDepth, viewportRegion(vp, imgBounds), viewportRegion(vp, bbox));
+        mBatcher.addImage(currentPass(), mPrograms[RT_Image], mBlendMethod, *image, drawDepth, viewportRegion(vp, imgBounds), viewportRegion(vp, bbox));
         return true;
     }
 

@@ -20,20 +20,22 @@
  * SOFTWARE.
  */
 
-#ifndef _TVG_GL_STENCIL_COVER_BATCH_H_
-#define _TVG_GL_STENCIL_COVER_BATCH_H_
+#ifndef _TVG_WG_BATCHER_H_
+#define _TVG_WG_BATCHER_H_
 
-#include "tvgGlCommon.h"
-#include "tvgGlGpuBuffer.h"
-#include "tvgGlProgram.h"
-#include "tvgGlRenderTask.h"
-#include "tvgGlRenderPass.h"
+#include "tvgGpuCommon.h"
+#include "tvgWgRenderTask.h"
 
-struct GlRenderer;
-
-struct GlStencilCoverBatch
+struct WgBatcher
 {
-    static void draw(GlRenderer& renderer, const GlShape& shape, RenderUpdateFlag flag, GlStencilMode mode, const GlStencilCoverTask::Item& item);
+    void clear() { mScheduler.reset(); }
+    void addShape(WgSceneTask* sceneTask, WgShape* rdata, BlendMethod blendMethod, Array<WgRenderTask*>& renderTaskList);
+    void addImage(WgSceneTask* sceneTask, WgImage* rdata, BlendMethod blendMethod, Array<WgRenderTask*>& renderTaskList);
+
+private:
+    void addShapeBatch(WgSceneTask* sceneTask, WgShape* rdata, const GpuBatchRequest& req, bool stencilBatch, Array<WgRenderTask*>& renderTaskList);
+
+    GpuBatchScheduler mScheduler;
 };
 
-#endif /* _TVG_GL_STENCIL_COVER_BATCH_H_ */
+#endif

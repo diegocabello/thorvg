@@ -24,7 +24,6 @@
 #define _TVG_GL_RENDERER_H_
 
 #include "tvgArray.h"
-#include "tvgGpuCommon.h"
 #include "tvgGlRenderTarget.h"
 #include "tvgGlRenderTask.h"
 #include "tvgGlGpuBuffer.h"
@@ -32,8 +31,7 @@
 #include "tvgGlRenderPass.h"
 #include "tvgGlEffect.h"
 #include "tvgGlStateCache.h"
-#include "tvgGlSolidBatch.h"
-#include "tvgGlStencilCoverBatch.h"
+#include "tvgGlBatcher.h"
 
 struct GlRenderer : RenderMethod
 {
@@ -133,6 +131,7 @@ struct GlRenderer : RenderMethod
     static RenderRegion viewportRegion(const RenderRegion& vp, const RenderRegion& bbox);
     GlRenderTask* createPrimitiveTask(RenderTypes type, BlendSource source, const RenderRegion& viewRegion, GlRenderTarget*& dstCopyFbo);
     void bindBlendTarget(GlRenderTask* task, const GlRenderTarget* dstCopyFbo, const RenderRegion& viewRegion, uint32_t binding);
+    void submitPrimitive(GlRenderPass* pass, const GlShape& sdata, RenderUpdateFlag flag, GlStencilMode mode, const GlStencilCoverTask::Item& item);
     void drawPrimitive(GlShape& sdata, const RenderColor& c, RenderUpdateFlag flag, int32_t depth);
     void drawPrimitive(GlShape& sdata, const Fill* fill, RenderUpdateFlag flag, int32_t depth);
     void drawClip(Array<RenderData>& clips, const RenderRegion& viewBounds);
@@ -167,7 +166,7 @@ struct GlRenderer : RenderMethod
     Array<GlRenderTargetPool*> mBlendPool;
     Array<GlRenderPass*> mRenderPassStack;
     Array<GlCompositor*> mComposeStack;
-    GpuBatchScheduler mBatchScheduler;
+    GlBatcher mBatcher;
 
     //Disposed resources. They should be released on synced call.
     struct {

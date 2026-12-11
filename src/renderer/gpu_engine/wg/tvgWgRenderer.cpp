@@ -335,7 +335,7 @@ bool WgRenderer::preRender()
 {
     if (mContext.invalid()) return false;
 
-    mBatchScheduler.reset();
+    mBatcher.clear();
     mCompositor.reset(mContext);
 
     assert(mRenderTargetStack.count == 0);
@@ -359,44 +359,14 @@ bool WgRenderer::preRender()
 
 bool WgRenderer::renderShape(RenderData data)
 {
-    auto rdata = (WgShape*)data;
-    WgSceneTask* sceneTask = mSceneTaskStack.last();
-
-    if (WgSolidBatch::draw(mBatchScheduler, sceneTask, rdata, mBlendMethod, mRenderTaskList)) return true;
-    if (WgStencilBatch::draw(mBatchScheduler, sceneTask, rdata, mBlendMethod, mRenderTaskList)) return true;
-
-    RenderRegion bounds;
-    GpuScheduleMatch match = {};
-    if (rdata->clips.empty() && WgSolidBatch::clipBounds(rdata->bbox, rdata->viewport, bounds)) {
-        GpuBatchRequest req = {{rdata->viewport, 0, GpuBatchKind::Single, mBlendMethod, 0, 255}, bounds, 0, 0, false, rdata->viewport.sh() > rdata->viewport.sw()};
-        match = mBatchScheduler.schedule(sceneTask, reinterpret_cast<void* const*>(sceneTask->children.data), sceneTask->children.count, req);
-    }
-
-    WgPaintTask* paintTask = new WgPaintTask(rdata, mBlendMethod);
-    sceneTask->children.push(paintTask);
-    mRenderTaskList.push(paintTask);
-    mBatchScheduler.bindTask(match, paintTask);
+    mBatcher.addShape(mSceneTaskStack.last(), static_cast<WgShape*>(data), mBlendMethod, mRenderTaskList);
     return true;
 }
 
 
 bool WgRenderer::renderImage(RenderData data)
 {
-    auto rdata = (WgImage*)data;
-    WgSceneTask* sceneTask = mSceneTaskStack.last();
-    if (WgSolidBatch::draw(mBatchScheduler, sceneTask, rdata, mBlendMethod, mRenderTaskList)) return true;
-
-    RenderRegion bounds;
-    GpuScheduleMatch match = {};
-    if (rdata->clips.empty() && WgSolidBatch::imageBounds(rdata, bounds)) {
-        GpuBatchRequest req = {{rdata->viewport, 0, GpuBatchKind::Single, mBlendMethod, 0, 255}, bounds, 0, 0, false, rdata->viewport.sh() > rdata->viewport.sw()};
-        match = mBatchScheduler.schedule(sceneTask, reinterpret_cast<void* const*>(sceneTask->children.data), sceneTask->children.count, req);
-    }
-
-    WgPaintTask* paintTask = new WgPaintTask(rdata, mBlendMethod);
-    sceneTask->children.push(paintTask);
-    mRenderTaskList.push(paintTask);
-    mBatchScheduler.bindTask(match, paintTask);
+    mBatcher.addImage(mSceneTaskStack.last(), static_cast<WgImage*>(data), mBlendMethod, mRenderTaskList);
     return true;
 }
 
