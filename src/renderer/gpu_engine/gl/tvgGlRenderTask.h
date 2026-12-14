@@ -151,6 +151,7 @@ struct GlStencilCoverTask : GlRenderTask
     ~GlStencilCoverTask();
 
     void stage(GlStageBuffer& gpuBuffer) override;
+    void stage(GlStageBuffer& gpuBuffer, Item* batch, uint32_t count);
     void run(GlStateCache& state) override;
     void normalizeDrawDepth(int32_t maxDepth) override;
 

@@ -131,7 +131,7 @@ struct GlRenderer : RenderMethod
     static RenderRegion viewportRegion(const RenderRegion& vp, const RenderRegion& bbox);
     GlRenderTask* createPrimitiveTask(RenderTypes type, BlendSource source, const RenderRegion& viewRegion, GlRenderTarget*& dstCopyFbo);
     void bindBlendTarget(GlRenderTask* task, const GlRenderTarget* dstCopyFbo, const RenderRegion& viewRegion, uint32_t binding);
-    void submitPrimitive(GlRenderPass* pass, const GlShape& sdata, RenderUpdateFlag flag, GlStencilMode mode, const GlStencilCoverTask::Item& item);
+    void submitPrimitive(GlRenderPass* pass, const GlShape& sdata, RenderUpdateFlag flag, GlStencilMode mode, GlStencilCoverTask::Item& item);
     void drawPrimitive(GlShape& sdata, const RenderColor& c, RenderUpdateFlag flag, int32_t depth);
     void drawPrimitive(GlShape& sdata, const Fill* fill, RenderUpdateFlag flag, int32_t depth);
     void drawClip(Array<RenderData>& clips, const RenderRegion& viewBounds);

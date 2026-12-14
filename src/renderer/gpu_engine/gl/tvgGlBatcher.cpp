@@ -75,23 +75,20 @@ void GlBatcher::addDraw(GlRenderPass* pass, GlProgram* program, BlendMethod blen
     mScheduler.bindTask(match, task);
 }
 
-void GlBatcher::addStencil(GlRenderPass* pass, GlProgram* stencilProgram, GlProgram* colorProgram, GlStencilMode mode, bool clipped, const GlStencilCoverTask::Item& item)
+void GlBatcher::addStencil(GlRenderPass* pass, GlProgram* stencilProgram, GlProgram* colorProgram, GlStencilMode mode, const GlStencilCoverTask::Item& item)
 {
-    GpuScheduleMatch match = {};
-    if (!clipped) {
-        GpuBatchRequest req = {
-            {{}, 0, GpuBatchKind::Stencil, BlendMethod::Normal, static_cast<uint8_t>(mode), 255},
-            item.viewport,
-            item.stencilBuffer->vertex.count,
-            item.stencilBuffer->index.count,
-            true,
-            pass->getViewport().sh() > pass->getViewport().sw(),
-        };
-        match = mScheduler.schedule(pass, pass->taskData(), pass->taskCount(), req);
-        if (match.task) {
-            static_cast<GlStencilCoverTask*>(match.task)->items.push(item);
-            return;
-        }
+    GpuBatchRequest req = {
+        {{}, 0, GpuBatchKind::Stencil, BlendMethod::Normal, static_cast<uint8_t>(mode), 255},
+        item.viewport,
+        item.stencilBuffer->vertex.count,
+        item.stencilBuffer->index.count,
+        true,
+        pass->getViewport().sh() > pass->getViewport().sw(),
+    };
+    auto match = mScheduler.schedule(pass, pass->taskData(), pass->taskCount(), req);
+    if (match.task) {
+        static_cast<GlStencilCoverTask*>(match.task)->items.push(item);
+        return;
     }
 
     auto task = new GlStencilCoverTask(stencilProgram, colorProgram, mode);

@@ -283,21 +283,26 @@ GlStencilCoverTask::~GlStencilCoverTask()
 void GlStencilCoverTask::stage(GlStageBuffer& gpuBuffer)
 {
     if (items.empty()) return;
+    stage(gpuBuffer, items.data, items.count);
+    items.clear();
+}
 
+void GlStencilCoverTask::stage(GlStageBuffer& gpuBuffer, Item* batch, uint32_t count)
+{
     uint32_t i = 0;
-    while (i < items.count) {
-        const auto& first = items[i];
+    while (i < count) {
+        const auto& first = batch[i];
         uint32_t totalVerts = first.stencilBuffer->vertex.count;
         uint32_t totalIndices = first.stencilBuffer->index.count;
         auto mergedViewport = first.viewport;
         auto depth = first.drawDepth;
 
         uint32_t j = i + 1;
-        while (j < items.count && items[j].viewBounds == first.viewBounds && items[j].viewMatrix == first.viewMatrix) {
-            totalVerts += items[j].stencilBuffer->vertex.count;
-            totalIndices += items[j].stencilBuffer->index.count;
-            mergedViewport.add(items[j].viewport);
-            depth = items[j].drawDepth;
+        while (j < count && batch[j].viewBounds == first.viewBounds && batch[j].viewMatrix == first.viewMatrix) {
+            totalVerts += batch[j].stencilBuffer->vertex.count;
+            totalIndices += batch[j].stencilBuffer->index.count;
+            mergedViewport.add(batch[j].viewport);
+            depth = batch[j].drawDepth;
             ++j;
         }
 
@@ -308,7 +313,7 @@ void GlStencilCoverTask::stage(GlStageBuffer& gpuBuffer)
 
         uint32_t baseVertex = 0;
         for (uint32_t k = i; k < j; ++k) {
-            const auto* buf = items[k].stencilBuffer;
+            const auto* buf = batch[k].stencilBuffer;
             if (buf->vertex.count > 0) {
                 memcpy(vDst, buf->vertex.data, buf->vertex.count * sizeof(Point));
                 vDst += buf->vertex.count;
@@ -331,12 +336,12 @@ void GlStencilCoverTask::stage(GlStageBuffer& gpuBuffer)
     }
 
     i = 0;
-    while (i < items.count) {
-        if (items[i].cover) {
-            auto cTask = items[i].cover;
-            items[i].cover = nullptr;
-            if (items[i].hasColor) addStencilCoverSolidLayout(cTask, &gpuBuffer, items[i].bbox, items[i].color);
-            else addStencilCoverPositionLayout(cTask, &gpuBuffer, items[i].bbox);
+    while (i < count) {
+        if (batch[i].cover) {
+            auto cTask = batch[i].cover;
+            batch[i].cover = nullptr;
+            if (batch[i].hasColor) addStencilCoverSolidLayout(cTask, &gpuBuffer, batch[i].bbox, batch[i].color);
+            else addStencilCoverPositionLayout(cTask, &gpuBuffer, batch[i].bbox);
             cTask->useDrawArrays = true;
             cTask->arrayMode = GL_TRIANGLES;
             cTask->arrayOffset = 0;
@@ -346,13 +351,13 @@ void GlStencilCoverTask::stage(GlStageBuffer& gpuBuffer)
             continue;
         }
 
-        const auto& first = items[i];
+        const auto& first = batch[i];
         auto mergedViewport = first.viewport;
         auto depth = first.drawDepth;
         uint32_t j = i + 1;
-        while (j < items.count && !items[j].cover && items[j].viewBounds == first.viewBounds && items[j].blendMethod == first.blendMethod && items[j].viewMatrix == first.viewMatrix) {
-            mergedViewport.add(items[j].viewport);
-            depth = items[j].drawDepth;
+        while (j < count && !batch[j].cover && batch[j].viewBounds == first.viewBounds && batch[j].blendMethod == first.blendMethod && batch[j].viewMatrix == first.viewMatrix) {
+            mergedViewport.add(batch[j].viewport);
+            depth = batch[j].drawDepth;
             ++j;
         }
 
@@ -360,7 +365,7 @@ void GlStencilCoverTask::stage(GlStageBuffer& gpuBuffer)
         StencilCoverVertex* vDst = nullptr;
         auto vOffset = gpuBuffer.reserveAux(quadCount * COVER_VERTEX_COUNT * sizeof(StencilCoverVertex), reinterpret_cast<void**>(&vDst));
         for (uint32_t k = i; k < j; ++k) {
-            writeStencilCoverSolidQuad(vDst, items[k].bbox, items[k].color);
+            writeStencilCoverSolidQuad(vDst, batch[k].bbox, batch[k].color);
             vDst += COVER_VERTEX_COUNT;
         }
 
@@ -378,7 +383,6 @@ void GlStencilCoverTask::stage(GlStageBuffer& gpuBuffer)
         coverTasks.push(cTask);
         i = j;
     }
-    items.clear();
 }
 
 void GlStencilCoverTask::run(GlStateCache& state)

@@ -32,7 +32,7 @@ struct GlBatcher
     void clear() { mScheduler.reset(); }
     void addSolid(GlRenderPass* pass, GlProgram* program, BlendMethod blend, const GlShape& shape, const RenderColor& color, int32_t depth, const RenderRegion& viewRegion, const RenderRegion& viewBounds);
     void addImage(GlRenderPass* pass, GlProgram* program, BlendMethod blend, const GlImage& image, int32_t depth, const RenderRegion& viewRegion, const RenderRegion& viewBounds);
-    void addStencil(GlRenderPass* pass, GlProgram* stencilProgram, GlProgram* colorProgram, GlStencilMode mode, bool clipped, const GlStencilCoverTask::Item& item);
+    void addStencil(GlRenderPass* pass, GlProgram* stencilProgram, GlProgram* colorProgram, GlStencilMode mode, const GlStencilCoverTask::Item& item);
     void addSingle(GlRenderPass* pass, GlRenderTask* task, BlendMethod blend, bool clipped, const RenderRegion& viewRegion, const RenderRegion& viewBounds);
 
 private:

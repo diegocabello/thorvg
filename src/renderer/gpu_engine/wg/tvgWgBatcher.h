@@ -33,8 +33,6 @@ struct WgBatcher
     void addImage(WgSceneTask* sceneTask, WgImage* rdata, BlendMethod blendMethod, Array<WgRenderTask*>& renderTaskList);
 
 private:
-    void addShapeBatch(WgSceneTask* sceneTask, WgShape* rdata, const GpuBatchRequest& req, bool stencilBatch, Array<WgRenderTask*>& renderTaskList);
-
     GpuBatchScheduler mScheduler;
 };
 

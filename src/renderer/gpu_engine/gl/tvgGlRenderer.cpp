@@ -327,7 +327,7 @@ void GlRenderer::bindBlendTarget(GlRenderTask* task, const GlRenderTarget* dstCo
     task->addBindResource(GlBindingResource{0, dstCopyFbo->colorTex, GlShaderUniform::DestinationTexture});
 }
 
-void GlRenderer::submitPrimitive(GlRenderPass* pass, const GlShape& shape, RenderUpdateFlag flag, GlStencilMode mode, const GlStencilCoverTask::Item& item)
+void GlRenderer::submitPrimitive(GlRenderPass* pass, const GlShape& shape, RenderUpdateFlag flag, GlStencilMode mode, GlStencilCoverTask::Item& item)
 {
     auto clipped = !shape.clips.empty();
     if (mode == GlStencilMode::None) {
@@ -335,7 +335,13 @@ void GlRenderer::submitPrimitive(GlRenderPass* pass, const GlShape& shape, Rende
         mBatcher.addSingle(pass, item.cover, item.blendMethod, clipped, item.viewport, item.viewBounds);
         return;
     }
-    mBatcher.addStencil(pass, mPrograms[RT_Stencil], mPrograms[RT_Color], mode, clipped, item);
+    if (clipped) {
+        auto task = new GlStencilCoverTask(mPrograms[RT_Stencil], mPrograms[RT_Color], mode);
+        task->stage(mGpuBuffer, &item, 1);
+        pass->addRenderTask(task);
+        return;
+    }
+    mBatcher.addStencil(pass, mPrograms[RT_Stencil], mPrograms[RT_Color], mode, item);
 }
 
 void GlRenderer::drawPrimitive(GlShape& shape, const RenderColor& c, RenderUpdateFlag flag, int32_t depth)
