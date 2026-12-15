@@ -1075,6 +1075,50 @@ static void _applyTextBaseline(Text* text, SvgBaseline baseline, Matrix& transfo
     text->transform(transform);
 }
 
+static bool _applyFontFamily(Text* text, const char* family)
+{
+    if (!family || !*family) return false;
+    for (auto p = family;; ++p) {
+        if (!*p) return text->font(family) == Result::Success;
+        if (isspace(static_cast<unsigned char>(*p)) || strchr(",\"'\\", *p)) break;
+    }
+
+    Array<char> name(strlen(family) + 1);
+    bool matched = false;
+    auto p = family;
+    do {
+        p = svgUtilSkipWhiteSpace(p, nullptr);
+        if (!*p || *p == ',') return false;
+
+        auto dst = name.data;
+        auto start = p;
+        auto quoted = *p == '\'' || *p == '"';
+        auto delim = quoted ? *p++ : ',';
+        while (*p && *p != delim) {
+            auto c = *p++;
+            if (c == '\\') {
+                if (!*p) return false;
+                if (!isxdigit(static_cast<unsigned char>(*p))) c = *p++;
+            } else if (!quoted && isspace(static_cast<unsigned char>(c))) {
+                p = svgUtilSkipWhiteSpace(p, nullptr);
+                if (!*p || *p == ',') break;
+                c = ' ';
+            } else if (!quoted && (c == '\'' || c == '"')) return false;
+            *dst++ = c;
+        }
+        *dst = '\0';
+        if (quoted) {
+            if (!*p) return false;
+            p = svgUtilSkipWhiteSpace(p + 1, nullptr);
+            if (*p && *p != ',') return false;
+        }
+
+        if (!matched && *name.data) matched = text->font(name.data) == Result::Success;
+        if (start == family && !*p && delim == '"') return matched || text->font(family) == Result::Success;
+    } while (*p++ == ',');
+    return matched;
+}
+
 static Text* _buildText(const SvgTextNode* textNode, SvgXmlSpace xmlSpace, const Matrix* transform, SvgBaseline baseline)
 {
     if (!textNode->text) return nullptr;
@@ -1083,7 +1127,7 @@ static Text* _buildText(const SvgTextNode* textNode, SvgXmlSpace xmlSpace, const
 
     //TODO: handle def values of font and size as used in a system?
     auto size = textNode->fontSize * 0.75f; //1 pt = 1/72; 1 in = 96 px; -> 72/96 = 0.75
-    if (text->font(textNode->fontFamily) != Result::Success) {
+    if (!_applyFontFamily(text, textNode->fontFamily)) {
         text->font(nullptr);         //fallback to any available font
     }
     text->size(size);
