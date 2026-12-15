@@ -28,7 +28,8 @@
 #if defined(THORVG_WG_TEST_SUPPORT)
 
 #include <thorvg.h>
-#include <webgpu/webgpu.h>
+#include <cstring>
+#include <webgpu/wgpu.h>
 
 using namespace tvg;
 
@@ -100,6 +101,47 @@ struct TestWgEngine
         wgpuDeviceRelease(device);
         wgpuAdapterRelease(adapter);
         wgpuInstanceRelease(instance);
+    }
+
+    bool readRow(uint32_t y, uint8_t* pixels)
+    {
+        WGPUBufferDescriptor desc = {};
+        desc.size = width * 4;
+        desc.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
+        auto buffer = wgpuDeviceCreateBuffer(device, &desc);
+        auto encoder = wgpuDeviceCreateCommandEncoder(device, nullptr);
+        WGPUTexelCopyTextureInfo src = {};
+        src.texture = texture;
+        src.aspect = WGPUTextureAspect_All;
+        src.origin.y = y;
+        WGPUTexelCopyBufferInfo dst = {};
+        dst.buffer = buffer;
+        dst.layout.bytesPerRow = (width * 4 + 255) & ~255u;
+        dst.layout.rowsPerImage = 1;
+        WGPUExtent3D extent = {width, 1, 1};
+        wgpuCommandEncoderCopyTextureToBuffer(encoder, &src, &dst, &extent);
+        auto cmd = wgpuCommandEncoderFinish(encoder, nullptr);
+        auto queue = wgpuDeviceGetQueue(device);
+        wgpuQueueSubmit(queue, 1, &cmd);
+        wgpuCommandBufferRelease(cmd);
+        wgpuCommandEncoderRelease(encoder);
+        wgpuQueueRelease(queue);
+
+        bool mapped = false;
+        WGPUBufferMapCallbackInfo callback = {};
+        callback.mode = WGPUCallbackMode_AllowProcessEvents;
+        callback.userdata1 = &mapped;
+        callback.callback = [](WGPUMapAsyncStatus status, WGPUStringView, void* data, void*) {
+            *static_cast<bool*>(data) = status == WGPUMapAsyncStatus_Success;
+        };
+        wgpuBufferMapAsync(buffer, WGPUMapMode_Read, 0, desc.size, callback);
+        wgpuDevicePoll(device, true, nullptr);
+        if (mapped) {
+            memcpy(pixels, wgpuBufferGetConstMappedRange(buffer, 0, desc.size), desc.size);
+            wgpuBufferUnmap(buffer);
+        }
+        wgpuBufferRelease(buffer);
+        return mapped;
     }
 
     Result target(WgCanvas* canvas)

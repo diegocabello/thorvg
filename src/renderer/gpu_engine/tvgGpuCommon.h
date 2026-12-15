@@ -114,6 +114,18 @@ private:
     void updateDir(float value, int8_t& prevDir, uint8_t& changes);
 };
 
+static inline bool gpuNativeBlend(BlendMethod method)
+{
+    return method == BlendMethod::Normal || method == BlendMethod::Screen || method == BlendMethod::Exclusion || method == BlendMethod::Add;
+}
+
+// Estimate the cost of a partial MSAA resolve in pixels. Budget 1 MiB of
+// RGBA8 output for each saved blit to avoid resolving large empty gaps.
+static inline uint64_t gpuResolveCost(const RenderRegion& region)
+{
+    return static_cast<uint64_t>(region.w()) * region.h() + 512 * 512;
+}
+
 enum class GpuBatchKind : uint8_t
 {
     Single = 0,
@@ -145,19 +157,31 @@ struct GpuBatchRequest
     uint32_t indexCount = 0;
     bool selfDisjoint = false;
     bool ySorted = false;
+    bool partialResolve = false;
+};
+
+// Track actual draw bounds, including gaps inside their union. The scheduler
+// and blend backdrops both need conservative, bounded overlap tests.
+struct GpuBatchBounds
+{
+    RenderRegion region = {};
+    Array<RenderRegion> regions;
+    bool ySorted = false;
+
+    void reset(const RenderRegion& bounds, bool ySorted);
+    bool intersects(const RenderRegion& bounds) const;
+    void add(const RenderRegion& bounds);
 };
 
 struct GpuBatchSlot
 {
     GpuBatchKey key = {};
-    RenderRegion unionBounds = {};
-    Array<RenderRegion> regions = {};
+    GpuBatchBounds bounds;
     uint32_t vertexCount = 0;
     uint32_t indexCount = 0;
     uint32_t itemCount = 0;
     bool selfDisjoint = false;
-    bool ySorted = false;
-    bool coarseBounds = false;
+    bool partialResolve = false;
 };
 
 struct GpuScheduleMatch
@@ -175,6 +199,7 @@ struct GpuBatchScheduler
 
     void reset(void* owner = nullptr);
     GpuScheduleMatch schedule(void* owner, void* const* tasks, uint32_t taskCount, const GpuBatchRequest& req);
+    const RenderRegion& bounds(const GpuScheduleMatch& match) const { return slots[match.slot].bounds.region; }
     void bindTask(const GpuScheduleMatch& match, void* task)
     {
         if (match.trackable) slotTasks[match.slot] = task;
@@ -189,8 +214,6 @@ private:
     static bool canMerge(const GpuBatchSlot& slot, const GpuBatchRequest& req);
     static void commitMerge(GpuBatchSlot& slot, const GpuBatchRequest& req);
     static void initSlot(GpuBatchSlot& slot, const GpuBatchRequest& req);
-    static bool intersects(const GpuBatchSlot& slot, const RenderRegion& bounds);
-    static void addBounds(GpuBatchSlot& slot, const RenderRegion& bounds);
 };
 
 }  // namespace tvg

@@ -35,19 +35,24 @@ static void _replaceTask(Array<WgRenderTask*>& list, WgRenderTask* oldTask, WgRe
 
 void WgBatcher::addShape(WgSceneTask* sceneTask, WgShape* rdata, BlendMethod blendMethod, Array<WgRenderTask*>& renderTaskList)
 {
+    if (!rdata->shape.setting.valid && !rdata->stroke.setting.valid) return;
+
     RenderRegion bounds;
     GpuScheduleMatch match = {};
-    if (rdata->clips.empty() && rdata->clippedBounds(bounds)) {
+    if (rdata->clips.empty()) {
+        // Offscreen paints must not break a batch of visible draws.
+        if (!rdata->clippedBounds(bounds)) return;
         auto& mesh = rdata->shape.mesh;
         GpuBatchRequest req = {{rdata->viewport, 0, GpuBatchKind::Single, blendMethod}, bounds};
         req.ySorted = rdata->viewport.sh() > rdata->viewport.sw();
         auto noStroke = !rdata->stroke.setting.valid || rdata->stroke.mesh.ibuffer.empty();
-        if (blendMethod == BlendMethod::Normal && rdata->shape.setting.valid && noStroke && !mesh.vbuffer.empty() && !mesh.ibuffer.empty()) {
+        if (rdata->shape.setting.valid && noStroke && !mesh.vbuffer.empty() && !mesh.ibuffer.empty()) {
             if (rdata->convex && rdata->shape.setting.fillType == WgRenderSettingsType::Solid) {
                 req.key.kind = GpuBatchKind::Solid;
+                req.selfDisjoint = !gpuNativeBlend(blendMethod);
                 req.vertexCount = mesh.vbuffer.count;
                 req.indexCount = mesh.ibuffer.count;
-            } else if (!rdata->convex && !rdata->bboxMesh.vbuffer.empty() && !rdata->bboxMesh.ibuffer.empty()) {
+            } else if (blendMethod == BlendMethod::Normal && !rdata->convex && !rdata->bboxMesh.vbuffer.empty() && !rdata->bboxMesh.ibuffer.empty()) {
                 req.key.kind = GpuBatchKind::Stencil;
                 req.key.subMode = static_cast<uint8_t>(rdata->fillRule);
                 req.vertexCount = mesh.vbuffer.count + rdata->bboxMesh.vbuffer.count;
@@ -57,16 +62,21 @@ void WgBatcher::addShape(WgSceneTask* sceneTask, WgShape* rdata, BlendMethod ble
         }
         match = mScheduler.schedule(sceneTask, reinterpret_cast<void* const*>(sceneTask->children.data), sceneTask->children.count, req);
         if (match.task) {
+            WgBatchTask* batchTask;
             if (match.promoted) {
                 auto oldTask = static_cast<WgPaintTask*>(match.task);
-                auto batchTask = new WgBatchTask(static_cast<WgShape*>(oldTask->renderPaint), rdata, req.key.kind == GpuBatchKind::Stencil);
+                batchTask = new WgBatchTask(static_cast<WgShape*>(oldTask->renderPaint), rdata, req.key.kind == GpuBatchKind::Stencil);
+                batchTask->blendMethod = blendMethod;
                 sceneTask->children[match.taskIndex] = batchTask;
                 _replaceTask(renderTaskList, oldTask, batchTask);
                 delete oldTask;
                 mScheduler.bindTask(match, batchTask);
             } else {
-                static_cast<WgBatchTask*>(match.task)->shapes.push(rdata);
+                batchTask = static_cast<WgBatchTask*>(match.task);
+                batchTask->shapes.push(rdata);
             }
+            auto& viewport = batchTask->stencilBatch ? batchTask->stencilRange.viewport : batchTask->solidRange.viewport;
+            viewport = mScheduler.bounds(match);
             return;
         }
     }
@@ -81,23 +91,27 @@ void WgBatcher::addImage(WgSceneTask* sceneTask, WgImage* rdata, BlendMethod ble
 {
     RenderRegion bounds;
     GpuScheduleMatch match = {};
-    if (rdata->clips.empty() && rdata->clippedBounds(bounds)) {
+    if (rdata->clips.empty()) {
+        if (!rdata->clippedBounds(bounds)) return;
         auto ySorted = rdata->viewport.sh() > rdata->viewport.sw();
         if (blendMethod == BlendMethod::Normal && rdata->bindGroup && rdata->surface && !rdata->mesh.ibuffer.empty()) {
             auto opacity = static_cast<uint8_t>(std::lround(rdata->setting.settings.options.vec[3] * 255.0f));
             GpuBatchRequest req = {{rdata->viewport, reinterpret_cast<uintptr_t>(rdata->bindGroup), GpuBatchKind::Image, blendMethod, static_cast<uint8_t>(rdata->surface->cs), opacity}, bounds, rdata->mesh.vbuffer.count * 2, rdata->mesh.ibuffer.count, false, ySorted};
             match = mScheduler.schedule(sceneTask, reinterpret_cast<void* const*>(sceneTask->children.data), sceneTask->children.count, req);
             if (match.task) {
+                WgImageBatchTask* batchTask;
                 if (match.promoted) {
                     auto oldTask = static_cast<WgPaintTask*>(match.task);
-                    auto batchTask = new WgImageBatchTask(static_cast<WgImage*>(oldTask->renderPaint), rdata);
+                    batchTask = new WgImageBatchTask(static_cast<WgImage*>(oldTask->renderPaint), rdata);
                     sceneTask->children[match.taskIndex] = batchTask;
                     _replaceTask(renderTaskList, oldTask, batchTask);
                     delete oldTask;
                     mScheduler.bindTask(match, batchTask);
                 } else {
-                    static_cast<WgImageBatchTask*>(match.task)->images.push(rdata);
+                    batchTask = static_cast<WgImageBatchTask*>(match.task);
+                    batchTask->images.push(rdata);
                 }
+                batchTask->range.viewport = mScheduler.bounds(match);
                 return;
             }
         } else {

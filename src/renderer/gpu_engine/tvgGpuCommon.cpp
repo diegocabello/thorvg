@@ -933,36 +933,52 @@ void GpuBatchScheduler::reset(void* owner)
     nextSlot = 0;
     for (uint8_t i = 0; i < WINDOW_SIZE; ++i) {
         slotTasks[i] = nullptr;
-        _resetRegions(slots[i].regions);
+        _resetRegions(slots[i].bounds.regions);
     }
 }
 
-bool GpuBatchScheduler::intersects(const GpuBatchSlot& slot, const RenderRegion& bounds)
+void GpuBatchBounds::reset(const RenderRegion& bounds, bool ySorted)
 {
-    if (!slot.unionBounds.intersected(bounds)) return false;
-    if (slot.coarseBounds) return true;
+    region = bounds;
+    this->ySorted = ySorted;
+    regions.clear();
+}
 
-    auto min = slot.ySorted ? bounds.yMin : bounds.xMin;
-    auto max = slot.ySorted ? bounds.yMax : bounds.xMax;
-    for (auto& p : slot.regions) {
-        auto pMin = slot.ySorted ? p.yMin : p.xMin;
-        if ((slot.ySorted ? p.yMax : p.xMax) <= min) continue;
+bool GpuBatchBounds::intersects(const RenderRegion& bounds) const
+{
+    if (region.invalid() || !region.intersected(bounds)) return false;
+    if (regions.empty()) return true;
+
+    auto min = ySorted ? bounds.yMin : bounds.xMin;
+    auto max = ySorted ? bounds.yMax : bounds.xMax;
+    for (auto& p : regions) {
+        auto pMin = ySorted ? p.yMin : p.xMin;
+        if ((ySorted ? p.yMax : p.xMax) <= min) continue;
         if (pMin >= max) break;
         if (p.intersected(bounds)) return true;
     }
     return false;
 }
 
-void GpuBatchScheduler::addBounds(GpuBatchSlot& slot, const RenderRegion& bounds)
+void GpuBatchBounds::add(const RenderRegion& bounds)
 {
-    auto p = slot.regions.count;
-    auto min = slot.ySorted ? bounds.yMin : bounds.xMin;
-    slot.regions.push(bounds);
-    while (p > 0 && (slot.ySorted ? slot.regions[p - 1].yMin : slot.regions[p - 1].xMin) > min) {
-        slot.regions[p] = slot.regions[p - 1];
+    // Keep a single draw allocation-free. At the tracking limit, retain
+    // the union as a conservative first entry.
+    if (region.invalid()) {
+        region = bounds;
+        return;
+    }
+    if (regions.count >= GPU_BATCH_REGION_MAX_COUNT) regions.clear();
+    if (regions.empty()) regions.push(region);
+    region.add(bounds);
+    auto p = regions.count;
+    auto min = ySorted ? bounds.yMin : bounds.xMin;
+    regions.push(bounds);
+    while (p > 0 && (ySorted ? regions[p - 1].yMin : regions[p - 1].xMin) > min) {
+        regions[p] = regions[p - 1];
         --p;
     }
-    slot.regions[p] = bounds;
+    regions[p] = bounds;
 }
 
 bool GpuBatchScheduler::canMerge(const GpuBatchSlot& slot, const GpuBatchRequest& req)
@@ -970,41 +986,35 @@ bool GpuBatchScheduler::canMerge(const GpuBatchSlot& slot, const GpuBatchRequest
     if (!(slot.key == req.key)) return false;
     if (slot.vertexCount > GPU_BATCH_VERTEX_MAX_COUNT - req.vertexCount) return false;
     if (slot.indexCount > GPU_BATCH_INDEX_MAX_COUNT - req.indexCount) return false;
-    if (req.selfDisjoint) {
-        if (slot.regions.count >= GPU_BATCH_REGION_MAX_COUNT) return false;
-        if (intersects(slot, req.bounds)) return false;
-    }
-    return true;
+    if (!req.selfDisjoint) return true;
+    if (slot.bounds.regions.count >= GPU_BATCH_REGION_MAX_COUNT) return false;
+    if (!slot.partialResolve && !req.partialResolve) return true;
+    const auto& region = slot.bounds.region;
+    return gpuResolveCost(RenderRegion::add(region, req.bounds)) <= gpuResolveCost(region) + gpuResolveCost(req.bounds);
 }
 
 void GpuBatchScheduler::commitMerge(GpuBatchSlot& slot, const GpuBatchRequest& req)
 {
-    slot.unionBounds.add(req.bounds);
     slot.vertexCount += req.vertexCount;
     slot.indexCount += req.indexCount;
     ++slot.itemCount;
-    if (!slot.coarseBounds) {
-        auto cap = slot.selfDisjoint ? GPU_BATCH_REGION_MAX_COUNT : GPU_BATCH_COARSE_REGION_CAP;
-        if (slot.regions.count < cap) addBounds(slot, req.bounds);
-        else {
-            slot.coarseBounds = true;
-            _resetRegions(slot.regions);
-        }
+    slot.partialResolve |= req.partialResolve;
+    if (slot.selfDisjoint || slot.itemCount <= GPU_BATCH_COARSE_REGION_CAP) slot.bounds.add(req.bounds);
+    else {
+        slot.bounds.region.add(req.bounds);
+        if (slot.itemCount == GPU_BATCH_COARSE_REGION_CAP + 1) _resetRegions(slot.bounds.regions);
     }
 }
 
 void GpuBatchScheduler::initSlot(GpuBatchSlot& slot, const GpuBatchRequest& req)
 {
     slot.key = req.key;
-    slot.unionBounds = req.bounds;
-    _resetRegions(slot.regions);
-    slot.regions.push(req.bounds);
+    slot.bounds.reset(req.bounds, req.ySorted);
     slot.vertexCount = req.vertexCount;
     slot.indexCount = req.indexCount;
     slot.itemCount = 1;
     slot.selfDisjoint = req.selfDisjoint;
-    slot.ySorted = req.ySorted;
-    slot.coarseBounds = false;
+    slot.partialResolve = req.partialResolve;
 }
 
 GpuScheduleMatch GpuBatchScheduler::schedule(void* owner, void* const* tasks, uint32_t taskCount, const GpuBatchRequest& req)
@@ -1028,11 +1038,14 @@ GpuScheduleMatch GpuBatchScheduler::schedule(void* owner, void* const* tasks, ui
         if (found < 0) break;
 
         auto& slot = slots[found];
-        if (canMerge(slot, req)) {
+        auto merge = canMerge(slot, req);
+        // A draw may cross another task only when disjoint. Stencil and
+        // backdrop batches also require disjoint draws within the batch.
+        if ((!merge || req.selfDisjoint) && slot.bounds.intersects(req.bounds)) break;
+        if (merge) {
             commitMerge(slot, req);
             return {candidate, taskIdx, static_cast<uint8_t>(found), slot.itemCount == 2, true};
         }
-        if (intersects(slot, req.bounds)) break;
     }
 
     auto slotIdx = nextSlot;

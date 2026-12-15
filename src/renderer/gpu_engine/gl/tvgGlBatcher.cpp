@@ -44,26 +44,27 @@ void GlBatcher::addDraw(GlRenderPass* pass, GlProgram* program, BlendMethod blen
     const auto& buffer = geometry->fill;
     auto viewport = RenderRegion::intersect(viewRegion, viewBounds);
 
+    auto backdrop = !gpuNativeBlend(blend);
     GpuBatchRequest req = {
         {viewBounds, isImage ? uintptr_t(texId) : uintptr_t(0), isImage ? GpuBatchKind::Image : GpuBatchKind::Solid, blend, 0, opacity},
         viewport,
         buffer.vertex.count,
         buffer.index.count,
-        false,
+        backdrop,
         pass->getViewport().sh() > pass->getViewport().sw(),
+        backdrop,
     };
     auto match = mScheduler.schedule(pass, pass->taskData(), pass->taskCount(), req);
     if (match.task) {
         auto task = static_cast<GlSolidBatchTask*>(match.task);
         task->items.push({geometry, color});
         task->setDrawDepth(depth);
-        auto mergedVp = task->viewport;
-        mergedVp.add(viewport);
-        task->setViewport(mergedVp);
+        task->setViewport(mScheduler.bounds(match));
         return;
     }
 
     auto task = new GlSolidBatchTask(program, blend);
+    if (backdrop) task->backdrop = pass->getTextureId();
     task->setViewMatrix(pass->getViewMatrix());
     task->setDrawDepth(depth);
     task->setViewport(viewport);
@@ -84,6 +85,7 @@ void GlBatcher::addStencil(GlRenderPass* pass, GlProgram* stencilProgram, GlProg
         item.stencilBuffer->index.count,
         true,
         pass->getViewport().sh() > pass->getViewport().sw(),
+        item.cover && item.cover->backdrop,
     };
     auto match = mScheduler.schedule(pass, pass->taskData(), pass->taskCount(), req);
     if (match.task) {
