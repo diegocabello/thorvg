@@ -283,6 +283,8 @@ static void _inside(SwStroke& stroke, int32_t side, float length)
         _rotate(delta, stroke.angleOut + rotate);
         delta += stroke.center;
         border->movable = false;
+        // pass through the corner, a direct line would wind backwards and leave a hole
+        if (!_tiny(border->pts.last() - delta) && !_tiny(stroke.center - delta)) _borderLineTo(border, stroke.center, false);
     } else {
         //compute median angle
         auto phi = stroke.angleIn + theta;
@@ -533,7 +535,7 @@ static void _cubicTo(SwStroke& stroke, const Point& ctrl1, const Point& ctrl2, c
                     auto blen = tvg::length(bvec);
                     auto sinA = fabsf(std::sin(alpha1 - gamma));
                     auto sinB = fabsf(std::sin(beta - gamma));
-                    auto alen = (blen * sinA) / sinB;
+                    auto alen = tvg::zero(sinB) ? 0.0f : (blen * sinA) / sinB;  // parallel normals never intersect
 
                     auto delta = Point{alen, 0.0f};
                     _rotate(delta, beta);
@@ -545,7 +547,8 @@ static void _cubicTo(SwStroke& stroke, const Point& ctrl1, const Point& ctrl2, c
                     _borderLineTo(border, end, false);
                     _borderCubicTo(border, c2, c1, start);
 
-                    //and then move to the endpoint
+                    // and then move to the endpoint through the intersection again, which winds the sector forwards
+                    _borderLineTo(border, delta, false);
                     _borderLineTo(border, end, false);
                     continue;
                 }
@@ -646,8 +649,8 @@ static void _beginSubPath(SwStroke& stroke, const Point& to, bool closed)
        than the radius of curvature of a curve, to handle this case specially.
        This is only required if bevel joins or butt caps may be created because
        round & miter joins and round & square caps cover the negative sector
-       created with wide strokes. */
-    if ((stroke.join != StrokeJoin::Round) || (!stroke.closedSubPath && stroke.cap == StrokeCap::Butt))
+       created with wide strokes. Closed subpaths have no caps, so they need it too. */
+    if ((stroke.join != StrokeJoin::Round) || stroke.closedSubPath || stroke.cap == StrokeCap::Butt)
         stroke.handleWideStrokes = true;
     else
         stroke.handleWideStrokes = false;
